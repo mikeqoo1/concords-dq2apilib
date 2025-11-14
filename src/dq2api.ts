@@ -6,7 +6,7 @@ export type OnQuoteDataCallback = (symbol: string, data: Uint8Array, dataLen: nu
 export type OnCommodityDataCallback = (subject: string, data: string) => void;
 export type OnHistoryDataCallback = (type: string, data: Uint8Array) => void;
 export type OnMessageDataCallback = (code: number, msg: string) => void;
-export type OnCommodityVersionCallback = (subject: string, count: number, timestamp: number) => void;
+export type OnCommodityVersionCallback = (subject: string, count: number, timestamp: string) => void;
 export type OnHotmapCallback = (subject: string, data: string) => void;
 export type OnServerTimeCallback = (date: string, time: string) => void;
 export type OnSearchContractCallback = (data: Uint8Array) => void;
@@ -77,7 +77,7 @@ export interface IDQ2quoteAPI {
      * @return {Uint8Array} `data` : 報價數據(`FeedAPI::Realtime`)。
      * @return {number} `size` : 報價數據的長度。
      */
-    GetQuote(symbol: string): Promise<{ data: Uint8Array; size: number; }>;
+    GetQuote(symbol: string): Promise<{ data: Uint8Array | null; size: number; }>;
     /**
      * 訂閱品種資訊、分類表、商品列表。
      ** 品種資訊 `subject`：`dq2.Info.F.CME.6A`
@@ -100,7 +100,7 @@ export interface IDQ2quoteAPI {
      * @return {string} `data` : 商品數據(`JSON 字符串`)。
      * @return {number} `size` : 商品數據的長度。
      */
-    GetCommodity(subject: string): Promise<{ data: string; size: number; }>;
+    GetCommodity(subject: string): Promise<{ data: string | null; size: number; }>;
     /**
      * 查詢並取得指定條件的歷史資料。
      **  `1分K`：指令 `{ “s”: "hd",”c”: "omk",”d”: {“s”: "I.F.TWF.TXF.202504"”,stime”: 20250408140000000,”etime”: 20250408150000000 },” r”: "xxx" }`。
@@ -135,7 +135,7 @@ export interface IDQ2quoteAPI {
      * @return {string} `data` : 熱門月對應表(`JSON 字符串`)。
      * @return {number} `size` : 熱門月對應表數據的長度。
      */
-    GetHotmap(subject: string): Promise<{ data: string; size: number; }>;
+    GetHotmap(subject: string): Promise<{ data: string | null; size: number; }>;
     /**
      * 取得 `DQ2 server` 當下日期、時間。
      * @return {string} `date` : `server` 當下日期。
@@ -271,7 +271,7 @@ const createDQ2ApiInstance = async (id: string, dq2wasmapilib: any) => {
                 callback(code, msg);
             }
         });
-        dq2Api?.setCommodityVersionFunc((subject: string, count: number, timestamp: number) => {
+        dq2Api?.setCommodityVersionFunc((subject: string, count: number, timestamp: string) => {
             const callback = idToCommodityVersionCallback.get(id);
             if (callback) {
                 callback(subject, count, timestamp);
@@ -306,14 +306,14 @@ const createDQ2ApiInstance = async (id: string, dq2wasmapilib: any) => {
  */
 export const newAPI = async (): Promise<IDQ2quoteAPI> => {
     const id = Date.now().toString(16) + "_" + apiIndex++;
-    
+
     // 確保 dq2wasmapilib 已載入
     if (typeof (self as any).dq2wasmapilib === 'undefined') {
         throw new Error('dq2wasmapilib not loaded. Please ensure dq2apilib.js is loaded before importing this module.');
     }
-    
+
     await createDQ2ApiInstance(id, (self as any).dq2wasmapilib);
-    
+
     return {
         Connect: async (identity: string, company: string, product: string, addr: string, name: string, password: string, autoreconnect: number, interval: number, missed: number) => {
             const dq2Api = idToDq2Api.get(id);
@@ -372,9 +372,9 @@ export const newAPI = async (): Promise<IDQ2quoteAPI> => {
                 throw new Error("DQ2API is not Connect.");
             }
             const dq2Api = idToDq2Api.get(id);
-            let data: Uint8Array = new Uint8Array();
+            let data: Uint8Array | null = new Uint8Array();
             let size: number = 0;
-             [data, size] = dq2Api?.GetQuote(symbol);
+            [data, size] = dq2Api?.GetQuote(symbol);
             return { data, size };
         },
         SubCommodity: async (subject: string) => {
@@ -398,7 +398,7 @@ export const newAPI = async (): Promise<IDQ2quoteAPI> => {
                 throw new Error("DQ2API is not Connect.");
             }
             const dq2Api = idToDq2Api.get(id);
-            let data: string = "";
+            let data: string | null = "";
             let size: number = 0;
             [data, size] = dq2Api?.GetCommodity(subject);
             return { data, size };
@@ -440,7 +440,7 @@ export const newAPI = async (): Promise<IDQ2quoteAPI> => {
                 throw new Error("DQ2API is not Connect.");
             }
             const dq2Api = idToDq2Api.get(id);
-            let data: string = "";
+            let data: string | null = "";
             let size: number = 0;
             [data, size] = dq2Api?.GetHotmap(subject);
             return { data, size };
@@ -460,7 +460,8 @@ export const newAPI = async (): Promise<IDQ2quoteAPI> => {
                 throw new Error("DQ2API is not Connect.");
             }
             const dq2Api = idToDq2Api.get(id);
-            dq2Api?.SearchContract(type, keywords);
+            const requestId = `${id}_${Date.now().toString(16)}`;
+            dq2Api?.SearchContract(type, keywords, requestId);
             return Promise.resolve();
         },
         OnConnectStatusFunc: async (callback: OnConnectStatusCallback) => {
